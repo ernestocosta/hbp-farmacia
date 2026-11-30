@@ -1,0 +1,78 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: farmacia_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${PG_DATABASE:-farmacia}
+      POSTGRES_USER: ${PG_USER:-farmacia}
+      POSTGRES_PASSWORD: ${PG_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "5435:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_USER:-farmacia} -d ${PG_DATABASE:-farmacia}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backup:
+    build: ./backup
+    container_name: farmacia_backup
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PG_HOST: postgres
+      PG_PORT: 5432
+      PG_DATABASE: ${PG_DATABASE:-farmacia}
+      PG_USER: ${PG_USER:-farmacia}
+      PGPASSWORD: ${PG_PASSWORD}
+    volumes:
+      - backup_data:/backups
+
+  backend:
+    build: ./backend
+    container_name: farmacia_backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PORT: 3001
+      NODE_ENV: ${NODE_ENV:-production}
+      PG_HOST: postgres
+      PG_PORT: 5432
+      PG_DATABASE: ${PG_DATABASE:-farmacia}
+      PG_USER: ${PG_USER:-farmacia}
+      PG_PASSWORD: ${PG_PASSWORD}
+      ORACLE_MV_HOST: ${ORACLE_MV_HOST}
+      ORACLE_MV_PORT: ${ORACLE_MV_PORT:-1521}
+      ORACLE_MV_SERVICE: ${ORACLE_MV_SERVICE:-PRD}
+      ORACLE_MV_USER: ${ORACLE_MV_USER:-DBAMV}
+      ORACLE_MV_PASSWORD: ${ORACLE_MV_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      PERFIS_USUARIOS_JSON: ${PERFIS_USUARIOS_JSON:-{}}
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:85}
+
+  frontend:
+    build: ./frontend
+    container_name: farmacia_frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "85:80"
+
+volumes:
+  postgres_data:
+    name: farmacia_postgres_data
+  backup_data:
+    name: farmacia_backup_data
